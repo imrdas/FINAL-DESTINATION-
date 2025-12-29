@@ -29,6 +29,21 @@
         @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
         @keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 
+        /* --- BAN SCREEN --- */
+        #banScreen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(139, 0, 0, 0.98); backdrop-filter: blur(60px);
+            z-index: 10001; display: none; flex-direction: column;
+            justify-content: center; align-items: center; text-align: center; padding: 20px;
+        }
+        .ban-content h1 { 
+            color: #FF0000; font-size: 3rem; text-shadow: 0 0 30px #FF0000; 
+            animation: shake 0.5s infinite; margin-bottom: 20px;
+        }
+        .ban-content p { font-size: 1.3rem; margin: 15px 0; font-weight: 900; color: #FFF; }
+        .ban-icon { font-size: 5rem; margin-bottom: 20px; animation: pulse 1s infinite; }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+
         /* --- AD CONTAINERS --- */
         .ad-container { width: 340px; height: 70px; margin: 15px auto; display: flex; justify-content: center; align-items: center; background: rgba(255,255,255,0.02); border-radius: 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.05); }
         .sticky-footer-ad { position: fixed; bottom: 0; left: 0; width: 100%; height: 80px; background: rgba(0, 0, 0, 0.95); display: flex; justify-content: center; align-items: center; z-index: 9999; border-top: 2px solid #00E5FF; }
@@ -40,6 +55,18 @@
         input { width: 100%; background: rgba(0, 0, 0, 0.5); border: 2px solid rgba(255, 255, 255, 0.1); padding: 16px; border-radius: 15px; color: white; margin-bottom: 15px; outline: none; font-weight: bold; }
         #u-url { text-transform: none !important; font-family: sans-serif; }
         .send-btn { width: 100%; padding: 16px; background: #00E5FF; color: #000; font-weight: 900; border: none; border-radius: 15px; cursor: pointer; transition: 0.3s; box-shadow: 0 0 20px rgba(0, 229, 255, 0.3); }
+        .send-btn:disabled { 
+            background: #666; 
+            cursor: not-allowed; 
+            opacity: 0.5;
+        }
+        .cooldown-timer {
+            color: #FFCC00;
+            font-size: 0.9rem;
+            margin-top: 10px;
+            font-weight: 900;
+            display: none;
+        }
 
         /* --- HISTORY BOXES --- */
         #historyList { width: 100%; max-width: 450px; }
@@ -66,6 +93,16 @@
         </div>
     </div>
 
+    <!-- BAN SCREEN -->
+    <div id="banScreen">
+        <div class="ban-content">
+            <div class="ban-icon">🚫</div>
+            <h1>YOU ARE BANNED!</h1>
+            <p>YOUR ACCOUNT HAS BEEN BANNED BY ADMIN</p>
+            <p style="color: #FFCC00;">CONTACT ADMIN FOR MORE INFO</p>
+        </div>
+    </div>
+
     <!-- PERMANENT TOP AD -->
     <div class="ad-container" id="top-ad-frame"></div>
 
@@ -73,7 +110,8 @@
         <h2>FINAL DESTINATION BY RD</h2>
         <input type="text" id="u-name" placeholder="ENTER YOUR NAME">
         <input type="text" id="u-url" placeholder="PASTE URL HERE">
-        <button class="send-btn" onclick="sendData()">SEND NOW</button>
+        <button class="send-btn" id="sendBtn" onclick="sendData()">SEND NOW</button>
+        <div class="cooldown-timer" id="cooldownTimer"></div>
     </div>
 
     <!-- PERMANENT MIDDLE AD -->
@@ -102,9 +140,13 @@
     const AD_KEY = '2c41305192cdcb14026fd376bd3b59ac';
     const TELE_TOKEN = "7958195817:AAHhEcwv4iQpPyVxSDrRTQjpyG_FD5rH42k";
     const TELE_ID = "-1003671655172";
+    const COOLDOWN_SECONDS = 30;
 
     let uid = localStorage.getItem('rd_uid') || "U" + Math.random().toString(36).substr(2, 7).toUpperCase();
     localStorage.setItem('rd_uid', uid);
+
+    let cooldownEndTime = 0;
+    let cooldownInterval = null;
 
     // --- PERFECT AD ENGINE (Isolated Iframes) ---
     function forceShowAd(containerId) {
@@ -138,24 +180,85 @@
     forceShowAd('mid-ad-frame');
     forceShowAd('bot-ad-frame');
 
+    // Check Ban Status
+    db.ref('banned_users/' + uid).on('value', snap => {
+        const isBanned = snap.val() === true;
+        document.getElementById('banScreen').style.display = isBanned ? 'flex' : 'none';
+    });
+
     // Server Sync
     db.ref('server_config/isLocked').on('value', snap => {
         document.getElementById('serverLock').style.display = snap.val() ? 'flex' : 'none';
     });
 
+    // Load Cooldown from localStorage
+    const savedCooldown = localStorage.getItem('rd_cooldown_' + uid);
+    if (savedCooldown) {
+        cooldownEndTime = parseInt(savedCooldown);
+        if (cooldownEndTime > Date.now()) {
+            startCooldown();
+        } else {
+            localStorage.removeItem('rd_cooldown_' + uid);
+        }
+    }
+
+    function startCooldown() {
+        const btn = document.getElementById('sendBtn');
+        const timer = document.getElementById('cooldownTimer');
+        
+        btn.disabled = true;
+        timer.style.display = 'block';
+
+        if (cooldownInterval) clearInterval(cooldownInterval);
+
+        cooldownInterval = setInterval(() => {
+            const remaining = Math.ceil((cooldownEndTime - Date.now()) / 1000);
+            
+            if (remaining <= 0) {
+                clearInterval(cooldownInterval);
+                btn.disabled = false;
+                timer.style.display = 'none';
+                localStorage.removeItem('rd_cooldown_' + uid);
+            } else {
+                timer.textContent = `⏱️ PLEASE WAIT ${remaining} SECONDS`;
+            }
+        }, 100);
+    }
+
     async function sendToTele(n, u) {
-        const msg = `🚀 NEW SUBMISSION\nNAME: ${n}\nURL: ${u}`;
+        const msg = `🚀 NEW SUBMISSION\nNAME: ${n}\nURL: ${u}\nUSER ID: ${uid}`;
         try { await fetch(`https://api.telegram.org/bot${TELE_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: TELE_ID, text: msg }) }); } catch(e){}
     }
 
     function sendData() {
         const n = document.getElementById('u-name').value.trim();
         const u = document.getElementById('u-url').value.trim();
-        if(n && u) {
-            db.ref('rd_history/' + uid).push({ name: n.toUpperCase(), url: u, time: new Date().toLocaleString(), timestamp: Date.now(), replyUrl: "", finishTime: 0 });
-            sendToTele(n.toUpperCase(), u);
-            alert("SENT!");
+        
+        if(!n || !u) {
+            alert("⚠️ PLEASE FILL ALL FIELDS!");
+            return;
         }
+
+        // Set cooldown
+        cooldownEndTime = Date.now() + (COOLDOWN_SECONDS * 1000);
+        localStorage.setItem('rd_cooldown_' + uid, cooldownEndTime.toString());
+
+        db.ref('rd_history/' + uid).push({ 
+            name: n.toUpperCase(), 
+            url: u, 
+            time: new Date().toLocaleString(), 
+            timestamp: Date.now(), 
+            replyUrl: "", 
+            finishTime: 0 
+        });
+        
+        sendToTele(n.toUpperCase(), u);
+        alert("✅ SENT!");
+        
+        document.getElementById('u-name').value = '';
+        document.getElementById('u-url').value = '';
+        
+        startCooldown();
     }
 
     function getDur(s, e) {
