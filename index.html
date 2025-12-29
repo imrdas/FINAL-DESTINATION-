@@ -79,6 +79,7 @@
         .reply-box { margin-top: 15px; padding: 18px; background: rgba(0,0,0,0.6); border-radius: 15px; border: 1px solid #39FF14; }
         .btn-row { display: flex; gap: 10px; margin-top: 10px; }
         .act-btn { flex: 1; padding: 12px; border-radius: 10px; border: none; font-weight: 900; cursor: pointer; font-size: 11px; }
+        .user-id-display { color: #FFCC00; font-size: 10px; margin: 5px 0; font-weight: 900; }
     </style>
 </head>
 <body>
@@ -225,9 +226,28 @@
         }, 100);
     }
 
-    async function sendToTele(n, u) {
-        const msg = `🚀 NEW SUBMISSION\nNAME: ${n}\nURL: ${u}\nUSER ID: ${uid}`;
-        try { await fetch(`https://api.telegram.org/bot${TELE_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: TELE_ID, text: msg }) }); } catch(e){}
+    // Generate User ID from name
+    function generateUserId(name) {
+        const cleanName = name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const randomNum = Math.floor(1000 + Math.random() * 9000);
+        return cleanName + randomNum;
+    }
+
+    // Send to Telegram with new format
+    async function sendToTele(n, u, userId) {
+        const msg = `🔔----🔗----🔔\n\n👤: ${n}\n🔗: ${u}\n🆔: ${userId}`;
+        try { 
+            await fetch(`https://api.telegram.org/bot${TELE_TOKEN}/sendMessage`, { 
+                method: 'POST', 
+                headers: { 'Content-Type': 'application/json' }, 
+                body: JSON.stringify({ 
+                    chat_id: TELE_ID, 
+                    text: msg 
+                }) 
+            }); 
+        } catch(e){
+            console.error('Telegram send error:', e);
+        }
     }
 
     function sendData() {
@@ -239,20 +259,24 @@
             return;
         }
 
+        // Generate new user ID based on name
+        const newUserId = generateUserId(n);
+
         // Set cooldown
         cooldownEndTime = Date.now() + (COOLDOWN_SECONDS * 1000);
         localStorage.setItem('rd_cooldown_' + uid, cooldownEndTime.toString());
 
         db.ref('rd_history/' + uid).push({ 
             name: n.toUpperCase(), 
-            url: u, 
+            url: u,
+            userId: newUserId,
             time: new Date().toLocaleString(), 
             timestamp: Date.now(), 
             replyUrl: "", 
             finishTime: 0 
         });
         
-        sendToTele(n.toUpperCase(), u);
+        sendToTele(n.toUpperCase(), u, newUserId);
         alert("✅ SENT!");
         
         document.getElementById('u-name').value = '';
@@ -287,6 +311,7 @@
             div.innerHTML = `
                 <div class="badge ${isLatest ? 'badge-latest' : 'badge-old'}">${isLatest ? 'LATEST ✨' : 'OLD ✅'}</div>
                 <p style="color:#00E5FF; font-size:12px; margin:0;">${msg.name}</p>
+                <p class="user-id-display">🆔: ${msg.userId || 'N/A'}</p>
                 <p style="color:#666; font-size:9px; margin:5px 0;">${msg.time}</p>
                 ${tHtml}
                 <p style="color:#FFF; font-size:11px; word-break:break-all; text-transform:none;">${msg.url}</p>
